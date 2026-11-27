@@ -466,15 +466,18 @@ function toast(txt){
 var btnGather = document.getElementById('btnGather');
 var btnScatter = document.getElementById('btnScatter');
 var btnShot = document.getElementById('btnShot');
+/* t=0 聚合（树）  t=1 散开（星云） */
+function setForm(t, msg){
+  formTarget = t;
+  btnGather.classList.toggle('on', t === 0);
+  btnScatter.classList.toggle('on', t === 1);
+  if (msg) toast(msg);
+}
 btnGather.addEventListener('click', function(){
-  formTarget = 0;
-  btnGather.classList.add('on'); btnScatter.classList.remove('on');
-  toast('聚合 · 收拢成树');
+  setForm(0, '聚合 · 收拢成树');
 });
 btnScatter.addEventListener('click', function(){
-  formTarget = 1;
-  btnScatter.classList.add('on'); btnGather.classList.remove('on');
-  toast('散开 · 化作星云');
+  setForm(1, '散开 · 化作星云');
 });
 btnShot.addEventListener('click', function(){
   if (canvas.toBlob){
@@ -719,7 +722,7 @@ var btnCam = document.getElementById('btnCam');
 var camWrap = document.getElementById('camWrap');
 var camEl = document.getElementById('cam');
 var camState = document.getElementById('camState');
-var gest = { on:false, stream:null, timer:0, sx:0.5, mode:'none', pending:'', pendN:0, lastSpread:0, coolT:0, fistT:0 };
+var gest = { on:false, stream:null, timer:0, sx:0.5, mode:'none', pending:'', pendN:0, lastSpread:0, coolT:0, fistT:0, form:-1 };
 var GW = 96, GH = 72;
 var gCanvas = document.createElement('canvas');
 gCanvas.width = GW; gCanvas.height = GH;
@@ -733,7 +736,8 @@ function startCam(){
   }
   if (location.protocol === 'file:'){
     camWrap.classList.add('show');
-    camPanel('本地双击打开时禁止摄像头，请用线上地址');
+    camPanel('本地双击打开时浏览器禁止摄像头，请用线上地址');
+    toast('本地打开不能用摄像头，点右上角「线上版」');
     return;
   }
   camPanel('等待授权…');
@@ -858,13 +862,13 @@ function loopDetect(){
   } else {
     gest.lastSpread = 0;
     if (confirmed && raw === 'fist'){
-      if (gest.mode !== 'fist' && now - gest.fistT > 1200){
-        triggerBurst(CX, CY);
-        gest.fistT = now;
-      }
-      camPanel('<b>握拳</b> · 已点亮');
+      if (gest.form !== 0){ gest.form = 0; setForm(0, '握拳 · 聚合成树'); }
+      camPanel('<b>握拳</b> · 聚合成树');
+    } else if (confirmed && raw === 'open'){
+      if (gest.form !== 1){ gest.form = 1; setForm(1, '张开手 · 散开星云'); }
+      camPanel('<b>张开手</b> · 散开星云，左右挥动可旋转');
     } else if (raw === 'open'){
-      camPanel('<b>张开手</b> · 左右挥动旋转树');
+      camPanel('<b>张开手</b> · 左右挥动旋转');
     } else {
       camPanel('<b>识别中</b>…');
     }
@@ -1302,6 +1306,19 @@ loadSettings();
 paintGap();
 btnLoop.classList.toggle('on', pop.auto);
 restorePhotos();
+/* 本地双击打开时给一个线上版入口：摄像头只有 https 才能用 */
+if (location.protocol === 'file:'){
+  var liveBtn = document.createElement('a');
+  liveBtn.href = 'https://longmingru.github.io/shengdan-shu/';
+  liveBtn.target = '_blank';
+  liveBtn.rel = 'noopener';
+  liveBtn.textContent = '↗ 线上版';
+  liveBtn.style.cssText = 'position:fixed;right:14px;top:36px;z-index:25;font:12.5px/1 Georgia,serif;color:#0b1018;' +
+    'background:linear-gradient(180deg,#f2dfb4,#d8b878);padding:8px 13px;border-radius:999px;' +
+    'text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.45)';
+  document.body.appendChild(liveBtn);
+  setTimeout(function(){ toast('本地打开不能开摄像头，点右上「线上版」'); }, 1400);
+}
 requestAnimationFrame(frame);
 setTimeout(function(){ hintEl.style.opacity = 0.35; }, 8000);
 })();
