@@ -89,8 +89,8 @@ function resize(){
   canvas.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   CX = W / 2;
-  CY = H * 0.445;
-  fitZoom = Math.min(W * 0.74 / (TREE_R * 2), H * 0.685 / TREE_H);
+  CY = H * 0.43;
+  fitZoom = Math.min(W * 0.74 / (TREE_R * 2), H * 0.645 / TREE_H);
   buildBackStars();
 }
 var fitZoom = 1;
@@ -404,6 +404,13 @@ function loopDetect(){
     return;
   }
   var main = big[0];
+  /* 占比很大且接近方形、位置偏上 —— 大概率是脸，忽略以免误判 */
+  if (main.bw > 0.40 && main.bh > 0.40 && Math.abs(main.bw - main.bh) < 0.18 && main.y < 0.58){
+    gest.mode = 'none';
+    gest.pendN = 0;
+    camPanel('手举近一点，别让脸挡住镜头');
+    return;
+  }
   var fillRate = main.cnt / (GW * GH) / Math.max(0.04, main.bw * main.bh);
   var hx = 1 - main.x;              /* 视频镜像显示，坐标翻转 */
   gest.sx = gest.sx * 0.55 + hx * 0.45;
@@ -435,7 +442,6 @@ function loopDetect(){
       if (gest.mode !== 'fist') triggerBurst(CX, CY);
       camPanel('<b>握拳</b> · 已点亮');
     } else if (raw === 'open'){
-      if (gest.mode !== 'open') triggerBurst(CX, CY);
       camPanel('<b>张开手</b> · 左右挥动旋转树');
     } else {
       camPanel('<b>识别中</b>…');
@@ -634,8 +640,8 @@ function drawTitle(){
   var fs = Math.max(22, Math.min(baseSize * 0.082, 78));
   var tx = CX + touchShiftX;
   var treeBottom = CY + (TREE_H / 2) * fitZoom * zoom * 0.98;
-  var ty = Math.min(treeBottom + fs * 1.55, H * 0.845);
-  fs = Math.min(fs, (H * 0.845 - treeBottom) / 1.9);
+  var ty = Math.min(treeBottom + fs * 1.6, H * 0.87);
+  fs = Math.min(fs, (H * 0.87 - treeBottom) / 1.9);
   fs = Math.max(18, fs);
   /* 长文案自动缩排 */
   ctx.save();
@@ -672,7 +678,9 @@ function drawTitle(){
     ctx.fillStyle = 'rgba(255,245,220,0.92)';
     ctx.shadowColor = 'rgba(255,210,160,0.8)';
     ctx.shadowBlur = 18;
-    ctx.fillText(BLESS, tx, CY + (TREE_H / 2) * fitZoom * zoom * 0.92 + fs * 3.9);
+    var by = ty + fs * 2.15;
+    if (by > H - 14) by = ty - fs * 1.05;
+    ctx.fillText(BLESS, tx, by);
     ctx.restore();
   }
 }
