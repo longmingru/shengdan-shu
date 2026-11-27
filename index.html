@@ -77,19 +77,23 @@
 <div class="hint" id="hint">拖动旋转<br>滚轮缩放<br>点击点亮</div>
 <div class="tag">圣诞树</div>
 <div class="ui" id="ui">
-  <button id="btnMusic" title="单击播放圣诞旋律，双击换成你自己的音乐">♪ 音乐</button>
+  <button id="btnMusic" title="播放内置圣诞旋律">♪ 音乐</button>
+  <button id="btnMusicFile" title="上传你自己的音乐（mp3 / m4a / wav）">📁 换音乐</button>
   <button id="btnCam" title="用手势控制：挥动旋转、握拳点亮、双手缩放">✋ 手势</button>
-  <button id="btnPhoto" title="选自己的照片，会从树心弹出来；可连续添加多张，长按清除">🖼 照片</button>
+  <button id="btnPhoto" title="一次可选多张照片，照片会自动记住，下次打开还在；长按清除">🖼 照片</button>
+  <button id="btnLoop" class="on" title="照片循环播放：多张照片依次弹出并循环">🔁 循环</button>
+  <button id="btnGap" title="照片弹出间隔，点一下切换（4 / 8 / 15 / 30 秒）">⏱ 4s</button>
   <button id="btnGather" class="on">✦ 聚合</button>
   <button id="btnScatter">✧ 散开</button>
   <button id="btnShot">📷 抓图</button>
+  <button id="btnFull" title="全屏观看（也可按 F 键）">⛶ 全屏</button>
 </div>
 <div class="cam-wrap" id="camWrap">
   <video id="cam" playsinline muted autoplay></video>
   <div class="cam-state" id="camState">等待摄像头…</div>
 </div>
 <div class="toast" id="toast"></div>
-<input type="file" id="photoInput" accept="image/*" hidden>
+<input type="file" id="photoInput" accept="image/*" multiple hidden>
 <input type="file" id="audioInput" accept="audio/*" hidden>
 <script>
 (function(){
@@ -239,27 +243,30 @@ function buildTree(){
 /* ---------- 照片挂点 ---------- */
 var photos = { tex: null, img: null, anchors: [], list: [] };
 var photoHits = [];
-/* 照片弹出层：inT 弹出 / holdT 停留 / outT 收回 */
-var pop = { t: -1, inT: 0.55, holdT: 2.9, outT: 0.75 };
+/* 照片弹出层：inT 弹出 / holdT 停留 / outT 收回 / gap 间隔 */
+var pop = { t: -1, inT: 0.55, holdT: 2.4, outT: 0.75, gap: 4, tex: null, idx: 0, wait: 0, auto: true };
+var MAX_PHOTOS = 12;
 function buildPhotoAnchors(){
   photos.anchors.length = 0;
-  var spots = [
-    { h: 0.16, a: 0.5 }, { h: 0.34, a: 2.6 }, { h: 0.52, a: 4.5 },
-    { h: 0.30, a: 5.6 }, { h: 0.68, a: 1.6 }
-  ];
-  for (var i = 0; i < spots.length; i++){
-    var s = spots[i];
-    var r = coneRadius(s.h) * 1.06;
+  for (var i = 0; i < MAX_PHOTOS; i++){
+    var h = 0.14 + (i % 6) * 0.108;          /* 0.14 → 0.68 的树高位置 */
+    var a = i * 2.3999632;                   /* 黄金角均匀绕树 */
+    var r = coneRadius(h) * 1.06;
     var sc = scatterPoint();
     photos.anchors.push({
-      x: Math.cos(s.a) * r, z: Math.sin(s.a) * r,
-      y: -TREE_H / 2 + TREE_H * (1 - s.h),
+      x: Math.cos(a) * r, z: Math.sin(a) * r,
+      y: -TREE_H / 2 + TREE_H * (1 - h),
       sx: sc.x, sy: sc.y, sz: sc.z,
-      size: 74 - i * 5
+      size: Math.max(46, 76 - i * 2.4)
     });
   }
 }
-function setPhoto(img){
+/* ---------- 照片：贴图 / 保存 / 恢复 ---------- */
+var PHOTO_KEY = 'xmas_photo_v1';
+var SET_KEY = 'xmas_set_v1';
+var SAVE_MAX = 6;
+
+function makeTex(img){
   var size = 256;
   var cv = document.createElement('canvas');
   cv.width = cv.height = size;
@@ -271,12 +278,95 @@ function setPhoto(img){
   var w = img.width * cover, h = img.height * cover;
   c2.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
   c2.restore();
+  return cv;
+}
+/* 压成小图存起来，避免撑爆浏览器存储 */
+function compress(img){
+  try{
+    var max = 520;
+    var k = Math.min(1, max / Math.max(img.width, img.height));
+    var cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.width * k));
+    cv.height = Math.max(1, Math.round(img.height * k));
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.82);
+  }catch(e){ return ''; }
+}
+function savePhotos(){
+  try{
+    var arr = [];
+    for (var i = 0; i < photos.list.length; i++){
+      var d = photos.list[i].data;
+      if (d) arr.push(d);
+    }
+    arr = arr.slice(-SAVE_MAX);
+    localStorage.setItem(PHOTO_KEY, JSON.stringify(arr));
+  }catch(e){ /* 存储满了就只保留本次会话 */ }
+}
+function addPhoto(img, opt){
+  opt = opt || {};
+  var cv = makeTex(img);
+  var rec = { tex: cv, img: img, slot: 0, data: opt.data || compress(img) };
   photos.tex = cv;
   photos.img = img;
-  photos.list.push({ tex: cv, img: img, slot: 0 });
+  photos.list.push(rec);
   while (photos.list.length > photos.anchors.length) photos.list.shift();
   for (var i = 0; i < photos.list.length; i++) photos.list[i].slot = i;
-  pop.t = 0;                    /* 触发弹出 */
+  if (!opt.silent){
+    pop.idx = photos.list.length - 1;
+    startPop(cv);                 /* 新照片立刻从树心弹出来 */
+  }
+  if (opt.save !== false) savePhotos();
+  return cv;
+}
+function setPhoto(img){ return addPhoto(img, {}); }
+function clearPhotos(){
+  photos.tex = null; photos.img = null;
+  photos.list.length = 0;
+  pop.tex = null; pop.t = -1; pop.idx = 0; pop.wait = 0;
+  try{ localStorage.removeItem(PHOTO_KEY); }catch(e){}
+}
+/* 打开页面时把上次放进去的照片挂回树上 */
+function restorePhotos(){
+  var raw = null;
+  try{ raw = localStorage.getItem(PHOTO_KEY); }catch(e){}
+  if (!raw) return;
+  var arr = [];
+  try{ arr = JSON.parse(raw) || []; }catch(e){ return; }
+  if (!arr.length) return;
+  var left = arr.length;
+  for (var i = 0; i < arr.length; i++){
+    (function(data){
+      var img = new Image();
+      img.onload = function(){
+        addPhoto(img, { silent: true, data: data, save: false });
+        if (--left === 0) afterRestore();
+      };
+      img.onerror = function(){ if (--left === 0) afterRestore(); };
+      img.src = data;
+    })(arr[i]);
+  }
+  function afterRestore(){
+    if (!photos.list.length) return;
+    var bp = document.getElementById('btnPhoto');
+    if (bp) bp.classList.add('on');
+    if (pop.auto) startPop(photos.list[0].tex);
+    toast('已放回 ' + photos.list.length + ' 张照片');
+  }
+}
+function startPop(tex){
+  pop.tex = tex || null;
+  pop.t = 0; pop.wait = 0;
+}
+/* 循环播放：一张收回后，隔 gap 秒弹下一张，永不停止 */
+function photoTick(dt){
+  if (!photos.list.length){ pop.t = -1; pop.tex = null; return; }
+  if (pop.t >= 0 || !pop.auto) return;
+  pop.wait += dt / 1000;
+  if (pop.wait < pop.gap) return;
+  pop.wait = 0;
+  pop.idx = (pop.idx + 1) % photos.list.length;
+  startPop(photos.list[pop.idx].tex);
 }
 
 /* ---------- 雪 / 星 ---------- */
@@ -328,7 +418,8 @@ function onUp(e){
       var h = photoHits[i];
       var dx = e.clientX - h.x, dy = e.clientY - h.y;
       if (dx * dx + dy * dy < (h.r + 12) * (h.r + 12)){
-        pop.t = 0;
+        var item = photos.list[h.i];
+        if (item){ pop.idx = h.i; startPop(item.tex); }
         toast('照片弹出');
         return;
       }
@@ -399,31 +490,114 @@ btnShot.addEventListener('click', function(){
   }
 });
 
+/* ---------- 全屏 ---------- */
+var btnFull = document.getElementById('btnFull');
+function fullEl(){ return document.fullscreenElement || document.webkitFullscreenElement; }
+function toggleFull(){
+  var el = document.documentElement;
+  if (fullEl()){
+    var ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (ex) ex.call(document);
+    return;
+  }
+  var rq = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!rq){ toast('这个浏览器不支持全屏，可按 F11'); return; }
+  var p = rq.call(el);
+  if (p && p.catch) p.catch(function(){ toast('全屏被拒绝，可按 F11'); });
+}
+btnFull.addEventListener('click', toggleFull);
+['fullscreenchange','webkitfullscreenchange'].forEach(function(ev){
+  document.addEventListener(ev, function(){
+    var on = !!fullEl();
+    btnFull.classList.toggle('on', on);
+    btnFull.textContent = on ? '⛶ 退出' : '⛶ 全屏';
+  });
+});
+window.addEventListener('keydown', function(e){
+  if (e.key === 'f' || e.key === 'F'){
+    if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+    toggleFull();
+  }
+});
+
 /* ---------- 按钮：照片 ---------- */
 var btnPhoto = document.getElementById('btnPhoto');
+var btnLoop = document.getElementById('btnLoop');
 var photoInput = document.getElementById('photoInput');
 btnPhoto.addEventListener('click', function(){ photoInput.click(); });
-photoInput.addEventListener('change', function(){
-  var f = photoInput.files && photoInput.files[0];
-  if (!f) return;
-  var reader = new FileReader();
-  reader.onload = function(){
-    var img = new Image();
-    img.onload = function(){
-      setPhoto(img);
-      toast('照片弹出来了');
-      var el = btnPhoto; el.classList.add('on');
+btnLoop.addEventListener('click', function(){
+  pop.auto = !pop.auto;
+  btnLoop.classList.toggle('on', pop.auto);
+  saveSettings();
+  toast(pop.auto ? '照片循环播放 · 开' : '照片循环播放 · 关');
+});
+/* 弹出间隔 */
+var btnGap = document.getElementById('btnGap');
+var GAPS = [4, 8, 15, 30];
+function paintGap(){ btnGap.textContent = '⏱ ' + pop.gap + 's'; }
+btnGap.addEventListener('click', function(){
+  var i = GAPS.indexOf(pop.gap);
+  pop.gap = GAPS[(i + 1) % GAPS.length];
+  pop.wait = 0;
+  paintGap(); saveSettings();
+  toast('每 ' + pop.gap + ' 秒弹出下一张');
+});
+function saveSettings(){
+  try{
+    localStorage.setItem(SET_KEY, JSON.stringify({ auto: pop.auto, gap: pop.gap }));
+  }catch(e){}
+}
+function loadSettings(){
+  try{
+    var s = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
+    if (s.auto === false) pop.auto = false;
+    if (s.gap && GAPS.indexOf(s.gap) >= 0) pop.gap = s.gap;
+  }catch(e){}
+}
+function loadPhotoFiles(files){
+  if (!files || !files.length) return;
+  var idx = 0, ok = 0;
+  function loadNext(){
+    if (idx >= files.length){
+      if (ok){
+        btnPhoto.classList.add('on');
+        toast(ok > 1 ? ('已放进树里 ' + ok + ' 张照片') : '照片放进树里了');
+        if (pop.auto && pop.t < 0) startPop(photos.list[photos.list.length - 1].tex);
+      }
+      return;
+    }
+    var f = files[idx++];
+    var reader = new FileReader();
+    reader.onload = function(){
+      var img = new Image();
+      img.onload = function(){ addPhoto(img, {}); ok++; loadNext(); };
+      img.onerror = loadNext;
+      img.src = reader.result;
     };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(f);
+    reader.onerror = loadNext;
+    reader.readAsDataURL(f);
+  }
+  loadNext();
+}
+photoInput.addEventListener('change', function(){
+  loadPhotoFiles(photoInput.files ? Array.prototype.slice.call(photoInput.files) : []);
   photoInput.value = '';
+});
+/* 直接把照片拖进页面也能放上树 */
+window.addEventListener('dragover', function(e){ e.preventDefault(); });
+window.addEventListener('drop', function(e){
+  e.preventDefault();
+  var fs = e.dataTransfer && e.dataTransfer.files;
+  if (!fs || !fs.length) return;
+  var imgs = Array.prototype.filter.call(fs, function(f){ return /^image\//.test(f.type); });
+  if (!imgs.length){ toast('拖进来的要是图片文件'); return; }
+  loadPhotoFiles(imgs);
 });
 /* 长按清除照片 */
 var photoHold = 0;
 btnPhoto.addEventListener('pointerdown', function(){
   photoHold = setTimeout(function(){
-    photos.tex = null; photos.img = null;
+    clearPhotos();
     btnPhoto.classList.remove('on');
     toast('已移除照片');
   }, 800);
@@ -517,11 +691,9 @@ btnMusic.addEventListener('click', function(){
   clearTimeout(musicClickTimer);
   musicClickTimer = setTimeout(toggleMusic, 280);
 });
-/* 双击切换本地音乐 */
-btnMusic.addEventListener('dblclick', function(){
-  clearTimeout(musicClickTimer);
-  audioInput.click();
-});
+/* 上传自己的音乐 */
+var btnMusicFile = document.getElementById('btnMusicFile');
+btnMusicFile.addEventListener('click', function(){ audioInput.click(); });
 audioInput.addEventListener('change', function(){
   var f = audioInput.files && audioInput.files[0];
   if (!f) return;
@@ -536,6 +708,7 @@ audioInput.addEventListener('change', function(){
     mus.localOn = true;
     btnMusic.classList.add('on');
     btnMusic.textContent = '♪ 我的音乐';
+    btnMusicFile.textContent = '📁 已换';
     toast('播放你的音乐');
   }).catch(function(){ toast('这个音频播放不了，换一个试试'); });
   audioInput.value = '';
@@ -892,7 +1065,7 @@ function frame(now){
       var ap = project(axx, ayy, azz, cr, sr);
       var dsize = an.size * ap.sc * 1.15;
       if (dsize < 4) continue;
-      photoHits.push({ x: ap.sx, y: ap.sy, r: dsize / 2 });
+      photoHits.push({ x: ap.sx, y: ap.sy, r: dsize / 2, i: qi });
       ctx.save();
       ctx.globalAlpha = 0.97;
       ctx.beginPath();
@@ -952,6 +1125,7 @@ function frame(now){
   }
   ctx.globalAlpha = 1;
 
+  photoTick(dt);
   drawPhotoPop(dt);
   drawTitle(away);
   ctx.globalCompositeOperation = 'source-over';
@@ -967,8 +1141,9 @@ function drawPhotoPop(dt){
   if (pop.t < 0 || !photos.list.length) return;
   pop.t += dt / 1000;
   var total = pop.inT + pop.holdT + pop.outT;
-  if (pop.t > total){ pop.t = -1; return; }
-  var tex = photos.list[photos.list.length - 1].tex;
+  if (pop.t > total){ pop.t = -1; pop.wait = 0; return; }
+  var tex = pop.tex;
+  if (!tex) return;
   var t = pop.t, k, scale, alpha;
   if (t < pop.inT){
     k = t / pop.inT;
@@ -1123,6 +1298,10 @@ window.addEventListener('resize', resize);
 resize();
 buildTree();
 buildSnow();
+loadSettings();
+paintGap();
+btnLoop.classList.toggle('on', pop.auto);
+restorePhotos();
 requestAnimationFrame(frame);
 setTimeout(function(){ hintEl.style.opacity = 0.35; }, 8000);
 })();
